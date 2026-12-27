@@ -116,10 +116,10 @@ fun SettingsSheet(
             )
 
             SliderSetting(
-                title = "Pace Speed (Fallback / Fixed)",
+                title = "Scroll Speed (Voice Pace / Fixed)",
                 valueText = "${settings.wordsPerMinute} WPM",
                 value = settings.wordsPerMinute.toFloat(),
-                range = 60f..260f,
+                range = 60f..400f,
                 onChange = { onUpdate(settings.copy(wordsPerMinute = it.roundToInt())) }
             )
 

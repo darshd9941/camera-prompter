@@ -27,10 +27,11 @@ class ScriptMatcher(scriptText: String) {
             .filter { it.isNotEmpty() }
         if (spokenWords.isEmpty()) return currentIndex
 
-        // Only inspect the tail of the spoken hypothesis (most recently uttered words)
-        val tail = if (spokenWords.size > 6) spokenWords.takeLast(6) else spokenWords
-        val start = (currentIndex - 1).coerceAtLeast(0)
-        val end = (currentIndex + 16).coerceAtMost(tokens.lastIndex)
+        // Inspect the tail of the spoken hypothesis (most recently uttered words)
+        val tail = if (spokenWords.size > 8) spokenWords.takeLast(8) else spokenWords
+        val start = currentIndex.coerceAtLeast(0)
+        // Wide forward window so fast readers or batched ASR results never leave the prompter behind
+        val end = (currentIndex + 30).coerceAtMost(tokens.lastIndex)
 
         var bestIndex = currentIndex
         var bestScore = 0.0
@@ -39,39 +40,46 @@ class ScriptMatcher(scriptText: String) {
             val target = tokens[i].normalized
             if (target.isEmpty()) continue
 
-            // Score matching against the most recent spoken word and sequence context
-            val lastSpoken = tail.last()
-            val singleScore = wordSimilarity(lastSpoken, target)
+            // Try matching against any of the last 2 spoken words (handles trailing noise/filler)
+            var singleScore = wordSimilarity(tail.last(), target)
+            var matchedTailOffset = 0
+            if (tail.size >= 2 && singleScore < 0.72) {
+                val prevScore = wordSimilarity(tail[tail.size - 2], target)
+                if (prevScore > singleScore) {
+                    singleScore = prevScore
+                    matchedTailOffset = 1
+                }
+            }
 
             // Bonus for matching preceding spoken words immediately before position i
             var contextScore = 0.0
             var matchedContext = 0
-            val maxLookback = min(tail.size - 1, 3)
+            val lastIdx = tail.size - 1 - matchedTailOffset
+            val maxLookback = min(lastIdx, 3)
             for (k in 1..maxLookback) {
                 val ti = i - k
-                val si = tail.size - 1 - k
+                val si = lastIdx - k
                 if (ti >= 0 && si >= 0) {
                     val sim = wordSimilarity(tail[si], tokens[ti].normalized)
-                    if (sim >= 0.72) {
+                    if (sim >= 0.70) {
                         contextScore += sim
                         matchedContext++
                     }
                 }
             }
 
-            // Slight preference for smaller forward jumps to avoid leaping on common words like "the"/"to"
+            // Gentle jump penalty so common words don't leap way ahead, while fast reading stays locked on
             val distance = abs(i - currentIndex)
-            val jumpPenalty = distance * 0.045
+            val jumpPenalty = distance * 0.018
 
-            val total = singleScore + contextScore * 0.65 - jumpPenalty
-            val threshold = if (matchedContext > 0) 0.55 else 0.76
-            if (singleScore >= 0.68 && total > bestScore && total >= threshold) {
+            val total = singleScore + contextScore * 0.70 - jumpPenalty
+            val threshold = if (matchedContext > 0) 0.50 else 0.74
+            if (singleScore >= 0.66 && total > bestScore && total >= threshold) {
                 bestScore = total
                 bestIndex = i
             }
         }
 
-        // Advance smoothly — avoid jumping wildly backward
         return if (bestIndex >= currentIndex) bestIndex else currentIndex
     }
 

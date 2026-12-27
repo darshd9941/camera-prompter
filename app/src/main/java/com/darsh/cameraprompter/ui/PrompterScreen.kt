@@ -207,10 +207,10 @@ fun PrompterScreen(
         val targetScroll = (lineTop - with(density) { 12.dp.toPx() })
             .toInt()
             .coerceIn(0, scrollState.maxValue)
-        if (kotlin.math.abs(scrollState.value - targetScroll) > 6) {
+        if (kotlin.math.abs(scrollState.value - targetScroll) > 4) {
             scrollState.animateScrollTo(
                 value = targetScroll,
-                animationSpec = tween(durationMillis = 360)
+                animationSpec = tween(durationMillis = 160)
             )
         }
     }
@@ -225,9 +225,15 @@ fun PrompterScreen(
         }
         if (!shouldSmoothScroll) return@LaunchedEffect
 
-        // Approximate px/sec from WPM & font size (~5 words per line)
+        // Compute actual measured words per line from rendered text layout so scroll speed matches WPM accurately
+        val measuredLineCount = (textLayoutResult?.lineCount ?: 0).coerceAtLeast(1)
+        val measuredWordsPerLine = if (textLayoutResult != null && matcher.wordCount > 0) {
+            (matcher.wordCount.toFloat() / measuredLineCount.toFloat()).coerceIn(1.5f, 12f)
+        } else {
+            4.0f
+        }
         val lineHeightPx = with(density) { (settings.fontSizeSp * settings.lineHeightMultiplier).sp.toPx() }
-        val linesPerSecond = (settings.wordsPerMinute / 60f) / 5.0f
+        val linesPerSecond = (settings.wordsPerMinute / 60f) / measuredWordsPerLine
         val pxPerSecond = lineHeightPx * linesPerSecond
 
         var lastFrame = System.currentTimeMillis()
@@ -541,33 +547,87 @@ fun PrompterScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Quick mode switcher pill
-            Surface(
-                color = StudioSurface.copy(alpha = 0.88f),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.clickable {
-                    val entries = ScrollMode.entries
-                    val next = entries[(entries.indexOf(settings.scrollMode) + 1) % entries.size]
-                    onUpdateSettings(settings.copy(scrollMode = next))
-                }
+            // Quick mode switcher + live WPM speed controls right on screen
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Surface(
+                    color = StudioSurface.copy(alpha = 0.88f),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.clickable {
+                        val entries = ScrollMode.entries
+                        val next = entries[(entries.indexOf(settings.scrollMode) + 1) % entries.size]
+                        onUpdateSettings(settings.copy(scrollMode = next))
+                    }
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Mic,
-                        contentDescription = null,
-                        tint = StudioAccent,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = "Mode: ${settings.scrollMode.label}  (tap to switch)",
-                        color = StudioTextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            tint = StudioAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = settings.scrollMode.shortLabel,
+                            color = StudioTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                if (settings.scrollMode != ScrollMode.VOICE_MATCH) {
+                    Surface(
+                        color = StudioSurface.copy(alpha = 0.88f),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "−",
+                                color = StudioTextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable {
+                                        onUpdateSettings(
+                                            settings.copy(
+                                                wordsPerMinute = (settings.wordsPerMinute - 15).coerceIn(60, 400)
+                                            )
+                                        )
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                            )
+                            Text(
+                                text = "${settings.wordsPerMinute} WPM",
+                                color = StudioAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "+",
+                                color = StudioTextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable {
+                                        onUpdateSettings(
+                                            settings.copy(
+                                                wordsPerMinute = (settings.wordsPerMinute + 15).coerceIn(60, 400)
+                                            )
+                                        )
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                 }
             }
 
