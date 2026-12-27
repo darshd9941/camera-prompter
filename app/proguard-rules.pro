@@ -1,0 +1,1 @@
+# Camera Prompter ProGuard rules
