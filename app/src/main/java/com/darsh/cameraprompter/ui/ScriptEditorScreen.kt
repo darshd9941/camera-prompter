@@ -99,7 +99,7 @@ fun ScriptEditorScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Voice-synced • Eyes stay on lens",
+                        text = "Voice-synced • Any side, any angle",
                         color = StudioTextMuted,
                         fontSize = 12.sp
                     )

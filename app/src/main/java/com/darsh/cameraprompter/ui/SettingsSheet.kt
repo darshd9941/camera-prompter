@@ -1,5 +1,6 @@
 package com.darsh.cameraprompter.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,7 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.darsh.cameraprompter.data.PrompterAnchor
 import com.darsh.cameraprompter.data.PrompterSettings
+import com.darsh.cameraprompter.data.PrompterTextAlign
+import com.darsh.cameraprompter.data.ScreenRotationMode
 import com.darsh.cameraprompter.data.ScrollMode
 import com.darsh.cameraprompter.ui.theme.StudioSurface
 import com.darsh.cameraprompter.ui.theme.StudioTextMuted
@@ -60,6 +64,74 @@ fun SettingsSheet(
                 fontWeight = FontWeight.Bold
             )
 
+            // Script Edge / Anchor Position (great for sitting behind an Osmo Nano / external camera!)
+            Text("Script Position (Align to Your Camera)", color = StudioTextMuted, fontSize = 13.sp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PrompterAnchor.entries.forEach { anchor ->
+                    FilterChip(
+                        selected = settings.anchor == anchor,
+                        onClick = { onUpdate(settings.copy(anchor = anchor)) },
+                        label = { Text(anchor.shortLabel, fontSize = 12.sp) }
+                    )
+                }
+            }
+
+            // Screen Orientation override
+            Text("Screen Orientation", color = StudioTextMuted, fontSize = 13.sp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ScreenRotationMode.entries.forEach { rot ->
+                    FilterChip(
+                        selected = settings.rotationMode == rot,
+                        onClick = { onUpdate(settings.copy(rotationMode = rot)) },
+                        label = { Text(rot.label, fontSize = 12.sp) }
+                    )
+                }
+            }
+
+            // Text Alignment
+            Text("Text Alignment", color = StudioTextMuted, fontSize = 13.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PrompterTextAlign.entries.forEach { align ->
+                    FilterChip(
+                        selected = settings.textAlign == align,
+                        onClick = { onUpdate(settings.copy(textAlign = align)) },
+                        label = { Text(align.label, fontSize = 12.sp) }
+                    )
+                }
+            }
+
+            // Panel Size slider adapts to Left/Right vs Top/Bottom/Center
+            if (settings.anchor == PrompterAnchor.LEFT || settings.anchor == PrompterAnchor.RIGHT) {
+                SliderSetting(
+                    title = "Side Column Width",
+                    valueText = "${(settings.sidePanelWidthFraction * 100).roundToInt()}%",
+                    value = settings.sidePanelWidthFraction,
+                    range = 0.32f..1.0f,
+                    onChange = { onUpdate(settings.copy(sidePanelWidthFraction = it)) }
+                )
+            } else {
+                SliderSetting(
+                    title = "Reading Window Height",
+                    valueText = "${(settings.topBottomHeightFraction * 100).roundToInt()}%",
+                    value = settings.topBottomHeightFraction,
+                    range = 0.28f..0.85f,
+                    onChange = { onUpdate(settings.copy(topBottomHeightFraction = it)) }
+                )
+            }
+
             // Scroll mode chips
             Text("Scroll Tracking Mode", color = StudioTextMuted, fontSize = 13.sp)
             Row(
@@ -84,27 +156,19 @@ fun SettingsSheet(
             )
 
             SliderSetting(
-                title = "Script Side Margins (Eye Focus Width)",
+                title = "Side Margins (Narrow Column)",
                 valueText = "${settings.horizontalMarginDp.roundToInt()} dp",
                 value = settings.horizontalMarginDp,
-                range = 8f..88f,
+                range = 4f..88f,
                 onChange = { onUpdate(settings.copy(horizontalMarginDp = it)) }
             )
 
             SliderSetting(
-                title = "Top Eye-Line Offset (Under Lens)",
+                title = "Edge Offset",
                 valueText = "${settings.topOffsetDp.roundToInt()} dp",
                 value = settings.topOffsetDp,
                 range = 0f..140f,
                 onChange = { onUpdate(settings.copy(topOffsetDp = it)) }
-            )
-
-            SliderSetting(
-                title = "Backdrop Opacity",
-                valueText = "${(settings.overlayOpacity * 100).roundToInt()}%",
-                value = settings.overlayOpacity,
-                range = 0.25f..1.0f,
-                onChange = { onUpdate(settings.copy(overlayOpacity = it)) }
             )
 
             SliderSetting(
@@ -142,13 +206,6 @@ fun SettingsSheet(
             }
 
             ToggleSetting(
-                title = "Show Front Camera Preview",
-                subtitle = "Keep yourself framed behind the script",
-                checked = settings.showCameraPreview,
-                onChecked = { onUpdate(settings.copy(showCameraPreview = it)) }
-            )
-
-            ToggleSetting(
                 title = "Mirror Text Horizontally",
                 subtitle = "For physical glass beam-splitter rigs",
                 checked = settings.mirrorHorizontal,
@@ -156,11 +213,28 @@ fun SettingsSheet(
             )
 
             ToggleSetting(
-                title = "Record Audio in Video",
-                subtitle = "Turn off if your phone blocks mic sharing during voice tracking",
-                checked = settings.recordAudioWithVideo,
-                onChecked = { onUpdate(settings.copy(recordAudioWithVideo = it)) }
+                title = "Optional Phone Camera Preview",
+                subtitle = "Off by default (for Osmo Nano / external cameras). Turning on requests camera access.",
+                checked = settings.showCameraPreview,
+                onChecked = { onUpdate(settings.copy(showCameraPreview = it)) }
             )
+
+            if (settings.showCameraPreview) {
+                SliderSetting(
+                    title = "Camera Backdrop Opacity",
+                    valueText = "${(settings.overlayOpacity * 100).roundToInt()}%",
+                    value = settings.overlayOpacity,
+                    range = 0.25f..1.0f,
+                    onChange = { onUpdate(settings.copy(overlayOpacity = it)) }
+                )
+
+                ToggleSetting(
+                    title = "Record Audio in Video",
+                    subtitle = "Turn off if your phone blocks mic sharing during voice tracking",
+                    checked = settings.recordAudioWithVideo,
+                    onChecked = { onUpdate(settings.copy(recordAudioWithVideo = it)) }
+                )
+            }
 
             Spacer(Modifier.height(4.dp))
         }

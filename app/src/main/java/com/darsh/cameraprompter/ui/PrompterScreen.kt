@@ -24,6 +24,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,8 +51,10 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -87,7 +90,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.darsh.cameraprompter.audio.VoiceTracker
+import com.darsh.cameraprompter.data.PrompterAnchor
 import com.darsh.cameraprompter.data.PrompterSettings
+import com.darsh.cameraprompter.data.PrompterTextAlign
+import com.darsh.cameraprompter.data.ScreenRotationMode
 import com.darsh.cameraprompter.data.ScriptMatcher
 import com.darsh.cameraprompter.data.ScrollMode
 import com.darsh.cameraprompter.ui.theme.StudioAccent
@@ -344,12 +350,28 @@ fun PrompterScreen(
         label = "micLevel"
     )
 
+    val isSideAnchor = settings.anchor == PrompterAnchor.LEFT || settings.anchor == PrompterAnchor.RIGHT
+    val cardAlignment = when (settings.anchor) {
+        PrompterAnchor.TOP -> Alignment.TopCenter
+        PrompterAnchor.BOTTOM -> Alignment.BottomCenter
+        PrompterAnchor.LEFT -> Alignment.CenterStart
+        PrompterAnchor.RIGHT -> Alignment.CenterEnd
+        PrompterAnchor.CENTER -> Alignment.Center
+    }
+    val resolvedTextAlign = when (settings.textAlign) {
+        PrompterTextAlign.START -> TextAlign.Start
+        PrompterTextAlign.CENTER -> TextAlign.Center
+        PrompterTextAlign.END -> TextAlign.End
+    }
+    val bgColor = if (settings.showCameraPreview) StudioBackground else Color(0xFF050508)
+    val cardAlpha = if (settings.showCameraPreview) settings.overlayOpacity else 1f
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(StudioBackground)
+            .background(bgColor)
     ) {
-        // 1. Background front camera preview (CameraX)
+        // 1. Optional front camera preview (OFF by default — zero camera access needed for external cameras like Osmo Nano)
         if (settings.showCameraPreview && hasCameraPermission) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -385,22 +407,51 @@ fun PrompterScreen(
             )
         }
 
-        // 2. Top-aligned translucent reading card right below the front camera lens!
-        Column(
-            modifier = Modifier
+        // 2. Flexible edge-anchored reading card (Top / Left / Right / Bottom / Center)
+        val anchorPaddingModifier = when (settings.anchor) {
+            PrompterAnchor.TOP -> Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(top = settings.topOffsetDp.dp)
-                .padding(horizontal = settings.horizontalMarginDp.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = settings.horizontalMarginDp.dp)
+            PrompterAnchor.BOTTOM -> Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = (118f + settings.topOffsetDp).dp)
+                .padding(horizontal = settings.horizontalMarginDp.dp)
+            PrompterAnchor.LEFT -> Modifier
+                .fillMaxWidth(settings.sidePanelWidthFraction)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(start = settings.topOffsetDp.dp, end = 8.dp, top = 8.dp, bottom = 118.dp)
+            PrompterAnchor.RIGHT -> Modifier
+                .fillMaxWidth(settings.sidePanelWidthFraction)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(end = settings.topOffsetDp.dp, start = 8.dp, top = 8.dp, bottom = 118.dp)
+            PrompterAnchor.CENTER -> Modifier
+                .fillMaxWidth()
+                .padding(horizontal = settings.horizontalMarginDp.dp)
+                .padding(bottom = 84.dp)
+        }
+
+        Column(
+            modifier = Modifier
+                .align(cardAlignment)
+                .then(anchorPaddingModifier),
+            horizontalAlignment = when (settings.anchor) {
+                PrompterAnchor.LEFT -> Alignment.Start
+                PrompterAnchor.RIGHT -> Alignment.End
+                else -> Alignment.CenterHorizontally
+            }
         ) {
-            // Subtle eye-line indicator pill right near the top camera lens
+            // Subtle eye-line status pill right next to the active edge
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color.Black.copy(alpha = 0.55f))
+                    .background(Color.Black.copy(alpha = 0.65f))
                     .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
                 val dotColor = when {
@@ -424,7 +475,7 @@ fun PrompterScreen(
                         isRunning && settings.scrollMode == ScrollMode.VOICE_PACE ->
                             if (voiceStatus.isSpeaking) "Speaking • Scrolling" else "Paused — waiting for voice"
                         isRunning -> "Auto-Scroll • ${settings.wordsPerMinute} WPM"
-                        else -> "Look here • ${settings.scrollMode.shortLabel}"
+                        else -> "${settings.anchor.shortLabel} • ${settings.scrollMode.shortLabel}"
                     },
                     color = StudioTextPrimary,
                     fontSize = 11.sp,
@@ -435,14 +486,18 @@ fun PrompterScreen(
             Spacer(Modifier.height(6.dp))
 
             // Reading viewport box
+            val boxHeightModifier = if (isSideAnchor) {
+                Modifier.weight(1f)
+            } else {
+                Modifier.fillMaxHeight(settings.topBottomHeightFraction)
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.46f)
+                    .then(boxHeightModifier)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        StudioBackground.copy(alpha = settings.overlayOpacity)
-                    )
+                    .background(bgColor.copy(alpha = cardAlpha))
                     .graphicsLayer {
                         scaleX = if (settings.mirrorHorizontal) -1f else 1f
                     }
@@ -453,7 +508,7 @@ fun PrompterScreen(
                         .fillMaxWidth()
                         .padding(top = 12.dp)
                         .height((settings.fontSizeSp * settings.lineHeightMultiplier + 8f).dp)
-                        .background(StudioAccent.copy(alpha = 0.11f))
+                        .background(StudioAccent.copy(alpha = 0.13f))
                 )
 
                 // Scrollable script text
@@ -468,12 +523,12 @@ fun PrompterScreen(
                         color = StudioTextPrimary,
                         fontSize = settings.fontSizeSp.sp,
                         lineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
-                        textAlign = TextAlign.Start,
+                        textAlign = resolvedTextAlign,
                         onTextLayout = { textLayoutResult = it },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    // Bottom breathing room so final lines can scroll up to the camera eye-line
-                    Spacer(Modifier.height(260.dp))
+                    // Bottom breathing room so final lines can scroll up to the reading band
+                    Spacer(Modifier.height(300.dp))
                 }
 
                 // Bottom fade gradient so upcoming text melts gracefully away
@@ -486,7 +541,7 @@ fun PrompterScreen(
                             Brush.verticalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    StudioBackground.copy(alpha = (settings.overlayOpacity + 0.15f).coerceAtMost(1f))
+                                    bgColor.copy(alpha = (cardAlpha + 0.15f).coerceAtMost(1f))
                                 )
                             )
                         )
@@ -547,13 +602,14 @@ fun PrompterScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Quick mode switcher + live WPM speed controls right on screen
+            // Quick mode switcher + anchor edge + rotate + live WPM speed controls right on screen
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
             ) {
                 Surface(
-                    color = StudioSurface.copy(alpha = 0.88f),
+                    color = StudioSurface.copy(alpha = 0.90f),
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.clickable {
                         val entries = ScrollMode.entries
@@ -564,7 +620,7 @@ fun PrompterScreen(
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Mic,
@@ -581,9 +637,69 @@ fun PrompterScreen(
                     }
                 }
 
+                // One-tap edge anchor switcher (Top / Left / Right / Bottom / Center)
+                Surface(
+                    color = StudioSurface.copy(alpha = 0.90f),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.clickable {
+                        val entries = PrompterAnchor.entries
+                        val next = entries[(entries.indexOf(settings.anchor) + 1) % entries.size]
+                        onUpdateSettings(settings.copy(anchor = next))
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ViewSidebar,
+                            contentDescription = "Script side",
+                            tint = StudioAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = settings.anchor.shortLabel,
+                            color = StudioTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                // One-tap orientation rotation switcher (Auto / 0° / 180° / 90° / 270°)
+                Surface(
+                    color = StudioSurface.copy(alpha = 0.90f),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.clickable {
+                        val entries = ScreenRotationMode.entries
+                        val next = entries[(entries.indexOf(settings.rotationMode) + 1) % entries.size]
+                        onUpdateSettings(settings.copy(rotationMode = next))
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ScreenRotation,
+                            contentDescription = "Rotate screen",
+                            tint = StudioAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = settings.rotationMode.label,
+                            color = StudioTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
                 if (settings.scrollMode != ScrollMode.VOICE_MATCH) {
                     Surface(
-                        color = StudioSurface.copy(alpha = 0.88f),
+                        color = StudioSurface.copy(alpha = 0.90f),
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Row(
